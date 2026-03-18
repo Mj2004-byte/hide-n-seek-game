@@ -1,0 +1,1155 @@
+· HTML
+Copy
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Hide &amp; Seek</title>
+ 
+    <!--
+    ====================================================
+      3D HIDE & SEEK GAME
+      Built with Three.js r128 + Web Audio API
+      Controls:
+        - Click & drag  → Look around
+        - WASD / Arrows → Move
+        - Click on hider → Tag them
+    ====================================================
+    -->
+ 
+    <style>
+      /* ── Reset ── */
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+ 
+      body {
+        background: #0a0f1a;
+        overflow: hidden;
+        font-family: monospace;
+        user-select: none;
+      }
+ 
+      #gameCanvas {
+        display: block;
+        cursor: crosshair;
+      }
+ 
+      /* ── HUD ── */
+      #hud {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 16px;
+        pointer-events: none;
+        z-index: 10;
+        background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), transparent);
+      }
+ 
+      .hpanel {
+        color: #fff;
+        font-size: 13px;
+        font-weight: bold;
+      }
+ 
+      .hlabel {
+        font-size: 9px;
+        opacity: 0.5;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+      }
+ 
+      .hval {
+        font-size: 20px;
+        margin-top: 1px;
+      }
+ 
+      #timer {
+        color: #ffd700;
+      }
+ 
+      #timer.red {
+        color: #ff4040;
+        animation: blink 0.4s infinite;
+      }
+ 
+      @keyframes blink {
+        0%, 100% { opacity: 1; }
+        50%       { opacity: 0.3; }
+      }
+ 
+      /* ── Crosshair ── */
+      #crosshair {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 22px;
+        height: 22px;
+        pointer-events: none;
+        z-index: 9;
+      }
+ 
+      #crosshair::before,
+      #crosshair::after {
+        content: "";
+        position: absolute;
+        background: rgba(255, 255, 100, 0.85);
+      }
+ 
+      #crosshair::before {
+        width: 2px;
+        height: 100%;
+        left: 50%;
+        transform: translateX(-50%);
+      }
+ 
+      #crosshair::after {
+        height: 2px;
+        width: 100%;
+        top: 50%;
+        transform: translateY(-50%);
+      }
+ 
+      /* ── Nearby message ── */
+      #msg {
+        position: fixed;
+        top: 58%;
+        left: 50%;
+        transform: translateX(-50%);
+        color: #ffd700;
+        font-size: 13px;
+        letter-spacing: 2px;
+        text-align: center;
+        pointer-events: none;
+        z-index: 9;
+        opacity: 0;
+        transition: opacity 0.3s;
+        white-space: nowrap;
+      }
+ 
+      #msg.show {
+        opacity: 1;
+      }
+ 
+      /* ── Green flash on catch ── */
+      #flash {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 255, 150, 0.18);
+        pointer-events: none;
+        z-index: 20;
+        opacity: 0;
+        transition: opacity 0.1s;
+      }
+ 
+      #flash.on {
+        opacity: 1;
+      }
+ 
+      /* ── Minimap ── */
+      #minimap {
+        position: fixed;
+        bottom: 14px;
+        right: 14px;
+        z-index: 10;
+      }
+ 
+      #mmcanvas {
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        display: block;
+      }
+ 
+      /* ── Controls hint ── */
+      #ctrl {
+        position: fixed;
+        bottom: 14px;
+        left: 14px;
+        color: rgba(255, 255, 255, 0.35);
+        font-size: 10px;
+        line-height: 1.8;
+        z-index: 10;
+      }
+ 
+      /* ── Start / Result overlay ── */
+      #overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        background: rgba(8, 12, 24, 0.95);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+ 
+      #overlay.hidden {
+        display: none;
+      }
+ 
+      #overlay h1 {
+        font-size: clamp(28px, 5vw, 56px);
+        color: #00ffcc;
+        letter-spacing: 4px;
+        margin-bottom: 6px;
+      }
+ 
+      #overlay p {
+        color: rgba(255, 255, 255, 0.45);
+        font-size: 12px;
+        letter-spacing: 2px;
+        margin-bottom: 30px;
+        text-align: center;
+        line-height: 1.9;
+      }
+ 
+      #playbtn {
+        background: transparent;
+        border: 2px solid #00ffcc;
+        color: #00ffcc;
+        font-size: 14px;
+        letter-spacing: 4px;
+        padding: 12px 36px;
+        cursor: pointer;
+        transition: 0.2s;
+        font-family: monospace;
+        text-transform: uppercase;
+      }
+ 
+      #playbtn:hover {
+        background: #00ffcc;
+        color: #000;
+      }
+ 
+      .result {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.5);
+        letter-spacing: 2px;
+        margin-bottom: 20px;
+      }
+    </style>
+  </head>
+ 
+  <body>
+    <!-- 3D canvas -->
+    <canvas id="gameCanvas"></canvas>
+ 
+    <!-- HUD -->
+    <div id="hud">
+      <div class="hpanel">
+        <div class="hlabel">Found</div>
+        <div class="hval" id="foundVal">0 / 5</div>
+      </div>
+      <div class="hpanel">
+        <div class="hlabel">Time</div>
+        <div class="hval" id="timer">120</div>
+      </div>
+      <div class="hpanel">
+        <div class="hlabel">Score</div>
+        <div class="hval" id="scoreVal">0</div>
+      </div>
+    </div>
+ 
+    <!-- Crosshair -->
+    <div id="crosshair"></div>
+ 
+    <!-- Green flash on catch -->
+    <div id="flash"></div>
+ 
+    <!-- Proximity message -->
+    <div id="msg">&#9679; HIDER NEARBY &#8212; CLICK TO TAG</div>
+ 
+    <!-- Minimap -->
+    <div id="minimap">
+      <canvas id="mmcanvas" width="130" height="130"></canvas>
+    </div>
+ 
+    <!-- Controls hint -->
+    <div id="ctrl">
+      Drag mouse &mdash; Look around<br />
+      WASD / Arrow keys &mdash; Move<br />
+      Click on hider &mdash; Tag them
+    </div>
+ 
+    <!-- Start / Win / Lose overlay -->
+    <div id="overlay">
+      <h1>HIDE &amp; SEEK</h1>
+      <p>
+        5 hiders are hiding in the arena.<br />
+        Find them all before time runs out!
+      </p>
+      <div class="result" id="resultText"></div>
+      <button id="playbtn">START GAME</button>
+    </div>
+ 
+    <!-- Three.js from CDN (works offline if cached, or open via Live Server) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+ 
+    <script>
+      "use strict";
+ 
+      /* ============================================================
+         SECTION 1 – AUDIO ENGINE  (Web Audio API)
+         All sounds are synthesized — no external audio files needed.
+      ============================================================ */
+ 
+      var audioCtx  = null;
+      var bgNodes   = [];
+      var musicGain = null;
+ 
+      /** Create / resume the AudioContext (must be called inside a user gesture) */
+      function ensureAudio() {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+      }
+ 
+      /** Start looping background music (melody + drums) */
+      function startBGMusic() {
+        ensureAudio();
+        stopBGMusic(); // clear any previous nodes
+ 
+        musicGain = audioCtx.createGain();
+        musicGain.gain.value = 0.18;
+        musicGain.connect(audioCtx.destination);
+ 
+        var BPM    = 128;
+        var BEAT   = 60 / BPM;
+        var now    = audioCtx.currentTime + 0.05;
+        var LOOP   = 8 * BEAT;
+        var REPS   = 30; // ~2 minutes
+ 
+        // Frequency lookup for note names
+        var NOTE_FREQ = {
+          C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2,
+          G4: 392.0, A4: 440.0, B4: 493.9, C5: 523.3
+        };
+ 
+        // 8-beat melody pattern
+        var MELODY = [
+          [0,   "C4"], [0.5, "E4"], [1,   "G4"], [1.5, "A4"],
+          [2,   "G4"], [2.5, "E4"], [3,   "D4"], [3.5, "C4"],
+          [4,   "E4"], [4.5, "G4"], [5,   "A4"], [5.5, "C5"],
+          [6,   "A4"], [6.5, "G4"], [7,   "E4"], [7.5, "G4"]
+        ];
+ 
+        for (var rep = 0; rep < REPS; rep++) {
+          var tOff = rep * LOOP;
+ 
+          // — Melody —
+          MELODY.forEach(function (pair) {
+            var beat = pair[0];
+            var note = pair[1];
+            var t    = now + tOff + beat * BEAT;
+ 
+            var osc = audioCtx.createOscillator();
+            var g   = audioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.value = NOTE_FREQ[note] || 440;
+            g.gain.setValueAtTime(0, t);
+            g.gain.linearRampToValueAtTime(0.6, t + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, t + BEAT * 0.45);
+            osc.connect(g);
+            g.connect(musicGain);
+            osc.start(t);
+            osc.stop(t + BEAT * 0.5);
+            bgNodes.push(osc);
+          });
+ 
+          // — Bass kick (every beat) —
+          for (var b = 0; b < 8; b++) {
+            var tKick = now + tOff + b * BEAT;
+            var kick  = audioCtx.createOscillator();
+            var kg    = audioCtx.createGain();
+            kick.type = "sine";
+            kick.frequency.setValueAtTime(160, tKick);
+            kick.frequency.exponentialRampToValueAtTime(40, tKick + 0.12);
+            kg.gain.setValueAtTime(0.9, tKick);
+            kg.gain.exponentialRampToValueAtTime(0.001, tKick + 0.18);
+            kick.connect(kg);
+            kg.connect(musicGain);
+            kick.start(tKick);
+            kick.stop(tKick + 0.2);
+            bgNodes.push(kick);
+          }
+ 
+          // — Hi-hat (every half beat) —
+          for (var hb = 0; hb < 16; hb++) {
+            var tHat = now + tOff + hb * BEAT * 0.5;
+            var bufH = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * 0.05), audioCtx.sampleRate);
+            var dataH = bufH.getChannelData(0);
+            for (var s = 0; s < dataH.length; s++) {
+              dataH[s] = Math.random() * 2 - 1;
+            }
+            var srcH = audioCtx.createBufferSource();
+            srcH.buffer = bufH;
+            var hg = audioCtx.createGain();
+            var hf = audioCtx.createBiquadFilter();
+            hf.type = "highpass";
+            hf.frequency.value = 6000;
+            hg.gain.setValueAtTime(0.12, tHat);
+            hg.gain.exponentialRampToValueAtTime(0.001, tHat + 0.05);
+            srcH.connect(hf);
+            hf.connect(hg);
+            hg.connect(musicGain);
+            srcH.start(tHat);
+            bgNodes.push(srcH);
+          }
+ 
+          // — Snare (beats 2, 4, 6) —
+          [2, 4, 6].forEach(function (beatNum) {
+            var tSnare = now + tOff + (beatNum - 1) * BEAT;
+            var bufS   = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * 0.1), audioCtx.sampleRate);
+            var dataS  = bufS.getChannelData(0);
+            for (var s = 0; s < dataS.length; s++) {
+              dataS[s] = (Math.random() * 2 - 1) * (1 - s / dataS.length);
+            }
+            var srcS = audioCtx.createBufferSource();
+            srcS.buffer = bufS;
+            var sg = audioCtx.createGain();
+            sg.gain.setValueAtTime(0.22, tSnare);
+            sg.gain.exponentialRampToValueAtTime(0.001, tSnare + 0.1);
+            srcS.connect(sg);
+            sg.connect(musicGain);
+            srcS.start(tSnare);
+            bgNodes.push(srcS);
+          });
+        }
+      }
+ 
+      /** Stop and clean up all background music nodes */
+      function stopBGMusic() {
+        bgNodes.forEach(function (n) {
+          try { n.stop(); } catch (e) { /* already stopped */ }
+        });
+        bgNodes = [];
+        if (musicGain) {
+          musicGain.disconnect();
+          musicGain = null;
+        }
+      }
+ 
+      /**
+       * "Pakda Gaya!" catch sound
+       * – Rising synth sting + vocal formant tone + screen popup
+       */
+      function playCatchSound() {
+        ensureAudio();
+        var t      = audioCtx.currentTime;
+        var master = audioCtx.createGain();
+        master.gain.value = 0.5;
+        master.connect(audioCtx.destination);
+ 
+        // Three rising "gotcha" tones
+        [[0, 300, 600], [0.12, 500, 900], [0.24, 700, 1100]].forEach(function (arr) {
+          var delay = arr[0], f1 = arr[1], f2 = arr[2];
+          var osc = audioCtx.createOscillator();
+          var g   = audioCtx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(f1, t + delay);
+          osc.frequency.exponentialRampToValueAtTime(f2, t + delay + 0.1);
+          g.gain.setValueAtTime(0.5, t + delay);
+          g.gain.exponentialRampToValueAtTime(0.001, t + delay + 0.22);
+          osc.connect(g);
+          g.connect(master);
+          osc.start(t + delay);
+          osc.stop(t + delay + 0.25);
+        });
+ 
+        // Vocal "aa" formant synthesizer
+        var vt = t + 0.38;
+        [800, 1200, 2500].forEach(function (freq, idx) {
+          var v  = audioCtx.createOscillator();
+          var vg = audioCtx.createGain();
+          var vf = audioCtx.createBiquadFilter();
+          v.type = "sawtooth";
+          v.frequency.value = 120 + idx * 5;
+          vf.type = "bandpass";
+          vf.frequency.value = freq;
+          vf.Q.value = 8;
+          vg.gain.setValueAtTime(0.3, vt);
+          vg.gain.setValueAtTime(0.3, vt + 0.18);
+          vg.gain.exponentialRampToValueAtTime(0.001, vt + 0.5);
+          v.connect(vf);
+          vf.connect(vg);
+          vg.connect(master);
+          v.start(vt);
+          v.stop(vt + 0.55);
+        });
+ 
+        showPopup("PAKDA GAYA! \uD83C\uDFAF");
+      }
+ 
+      /** Ascending win jingle */
+      function playWinSound() {
+        ensureAudio();
+        var t  = audioCtx.currentTime;
+        var mg = audioCtx.createGain();
+        mg.gain.value = 0.3;
+        mg.connect(audioCtx.destination);
+        [261.6, 329.6, 392, 523.3, 659.3].forEach(function (f, i) {
+          var o  = audioCtx.createOscillator();
+          var g  = audioCtx.createGain();
+          var ti = t + i * 0.13;
+          o.type = "triangle";
+          o.frequency.value = f;
+          g.gain.setValueAtTime(0.6, ti);
+          g.gain.exponentialRampToValueAtTime(0.001, ti + 0.4);
+          o.connect(g);
+          g.connect(mg);
+          o.start(ti);
+          o.stop(ti + 0.45);
+        });
+      }
+ 
+      /** Descending lose jingle */
+      function playLoseSound() {
+        ensureAudio();
+        var t  = audioCtx.currentTime;
+        var mg = audioCtx.createGain();
+        mg.gain.value = 0.3;
+        mg.connect(audioCtx.destination);
+        [392, 349.2, 293.7, 220].forEach(function (f, i) {
+          var o  = audioCtx.createOscillator();
+          var g  = audioCtx.createGain();
+          var ti = t + i * 0.2;
+          o.type = "sawtooth";
+          o.frequency.value = f;
+          g.gain.setValueAtTime(0.4, ti);
+          g.gain.exponentialRampToValueAtTime(0.001, ti + 0.35);
+          o.connect(g);
+          g.connect(mg);
+          o.start(ti);
+          o.stop(ti + 0.4);
+        });
+      }
+ 
+      /** Show a temporary on-screen popup message */
+      function showPopup(text) {
+        var el = document.getElementById("catchpopup");
+        if (!el) {
+          el = document.createElement("div");
+          el.id = "catchpopup";
+          el.style.cssText = [
+            "position:fixed", "top:38%", "left:50%",
+            "transform:translateX(-50%)",
+            "font-size:clamp(22px,4vw,42px)",
+            "font-weight:bold", "color:#fff",
+            "text-shadow:0 0 16px #ffd700,0 2px 8px #000",
+            "letter-spacing:3px", "pointer-events:none",
+            "z-index:30", "opacity:0", "transition:opacity .1s",
+            "font-family:monospace", "white-space:nowrap"
+          ].join(";");
+          document.body.appendChild(el);
+        }
+        el.textContent = text;
+        el.style.opacity = "1";
+        clearTimeout(el._tid);
+        el._tid = setTimeout(function () { el.style.opacity = "0"; }, 1400);
+      }
+ 
+ 
+      /* ============================================================
+         SECTION 2 – THREE.JS SCENE SETUP
+      ============================================================ */
+ 
+      // Canvas
+      var canvas     = document.getElementById("gameCanvas");
+      canvas.width   = window.innerWidth;
+      canvas.height  = window.innerHeight;
+ 
+      // Renderer
+      var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+ 
+      // Scene + fog
+      var scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0a0f1a);
+      scene.fog = new THREE.FogExp2(0x0a0f1a, 0.04);
+ 
+      // Camera
+      var camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 150);
+ 
+      // Resize handler
+      window.addEventListener("resize", function () {
+        canvas.width  = window.innerWidth;
+        canvas.height = window.innerHeight;
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+      });
+ 
+ 
+      /* ============================================================
+         SECTION 3 – LIGHTS
+      ============================================================ */
+ 
+      scene.add(new THREE.AmbientLight(0x334466, 1.5));
+ 
+      var sun = new THREE.DirectionalLight(0xaaccff, 0.8);
+      sun.position.set(5, 20, 10);
+      sun.castShadow = true;
+      sun.shadow.mapSize.width  = 1024;
+      sun.shadow.mapSize.height = 1024;
+      sun.shadow.camera.left   = -30;
+      sun.shadow.camera.right  =  30;
+      sun.shadow.camera.top    =  30;
+      sun.shadow.camera.bottom = -30;
+      scene.add(sun);
+ 
+      // Coloured point lights for atmosphere
+      var ptLights = [
+        { color: 0x00ffcc, x: -12, y: 3, z: -12 },
+        { color: 0xff6622, x:  12, y: 3, z: -12 },
+        { color: 0x2266ff, x: -12, y: 3, z:  12 },
+        { color: 0xffcc00, x:  12, y: 3, z:  12 }
+      ];
+      ptLights.forEach(function (lp) {
+        var pl = new THREE.PointLight(lp.color, 0.6, 18);
+        pl.position.set(lp.x, lp.y, lp.z);
+        scene.add(pl);
+      });
+ 
+ 
+      /* ============================================================
+         SECTION 4 – MATERIALS
+      ============================================================ */
+ 
+      var MAT = {
+        floor:  new THREE.MeshLambertMaterial({ color: 0x0d1e30 }),
+        wall:   new THREE.MeshLambertMaterial({ color: 0x111c2c }),
+        crate:  new THREE.MeshLambertMaterial({ color: 0x1a3040 }),
+        pillar: new THREE.MeshLambertMaterial({ color: 0x0a1a28, emissive: 0x001133, emissiveIntensity: 0.6 })
+      };
+ 
+      /** Helper: create a box mesh and add it to scene */
+      function addBox(w, h, d, mat, x, y, z) {
+        var mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        mesh.position.set(x, y, z);
+        mesh.castShadow    = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        return mesh;
+      }
+ 
+ 
+      /* ============================================================
+         SECTION 5 – ARENA  (floor, walls, pillars, grid)
+      ============================================================ */
+ 
+      var HALF = 18; // half-size of the arena square
+ 
+      // Floor
+      addBox(HALF * 2, 0.2, HALF * 2, MAT.floor, 0, -0.1, 0);
+ 
+      // Four walls
+      addBox(HALF * 2, 6, 0.4, MAT.wall,  0, 3,  HALF);
+      addBox(HALF * 2, 6, 0.4, MAT.wall,  0, 3, -HALF);
+      addBox(0.4, 6, HALF * 2, MAT.wall,  HALF, 3, 0);
+      addBox(0.4, 6, HALF * 2, MAT.wall, -HALF, 3, 0);
+ 
+      // Grid overlay on floor
+      var grid = new THREE.GridHelper(HALF * 2, 20, 0x0d2030, 0x0d2030);
+      grid.position.y = 0.02;
+      scene.add(grid);
+ 
+      // Pillars
+      var pillarPositions = [
+        [-8, -8], [-8, 8], [8, -8], [8, 8],
+        [-15, 0], [15, 0], [0, -15], [0, 15]
+      ];
+      pillarPositions.forEach(function (xz) {
+        addBox(1.2, 6, 1.2, MAT.pillar, xz[0], 3, xz[1]);
+      });
+ 
+ 
+      /* ============================================================
+         SECTION 6 – CRATES + COLLISION BOXES
+         Format: [centerX, centerZ, width, depth, height]
+      ============================================================ */
+ 
+      var CDATA = [
+        [-5,  -10, 2.0, 2.0, 1.5],
+        [ 5,  -10, 2.5, 1.5, 2.0],
+        [-11,  -5, 2.0, 2.0, 2.5],
+        [ 11,  -4, 1.5, 1.5, 3.0],
+        [ -9,   8, 3.0, 2.0, 1.0],
+        [ 10,   9, 2.0, 3.0, 2.0],
+        [  0,  12, 3.0, 2.0, 1.5],
+        [ -6,   5, 2.0, 2.0, 2.0],
+        [  6,  -5, 1.5, 1.5, 2.5],
+        [-13,  13, 2.0, 3.0, 2.0],
+        [ 13,  13, 3.0, 2.0, 2.0],
+        [-13, -13, 2.0, 2.0, 3.0],
+        [ 13, -13, 2.0, 2.0, 2.0],
+        [  3,  -4, 2.0, 3.0, 1.8],
+        [ -4,   4, 2.0, 2.0, 1.5]
+      ];
+ 
+      var colliders = []; // axis-aligned bounding boxes for collision
+ 
+      CDATA.forEach(function (c) {
+        var cx = c[0], cz = c[1], w = c[2], d = c[3], h = c[4];
+        addBox(w, h, d, MAT.crate, cx, h / 2, cz);
+        colliders.push({
+          x1: cx - w / 2,
+          x2: cx + w / 2,
+          z1: cz - d / 2,
+          z2: cz + d / 2
+        });
+      });
+ 
+ 
+      /* ============================================================
+         SECTION 7 – HIDERS  (5 coloured character models)
+      ============================================================ */
+ 
+      var SPOTS = [
+        [-5,   -10.8],
+        [ 5,   -10.8],
+        [-11.5, -5.5],
+        [-9.5,   8.5],
+        [10.5,   9.5]
+      ];
+ 
+      var HCOLS = [0xff3311, 0x1199ff, 0xffcc00, 0xcc22ff, 0x22ffaa];
+ 
+      var hiders = [];
+ 
+      SPOTS.forEach(function (pos, i) {
+        var hx = pos[0], hz = pos[1];
+        var g  = new THREE.Group();
+ 
+        // Legs
+        [-0.15, 0.15].forEach(function (lx) {
+          var leg = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.09, 0.09, 0.55, 8),
+            new THREE.MeshLambertMaterial({ color: HCOLS[i] })
+          );
+          leg.position.set(lx, 0.275, 0);
+          g.add(leg);
+        });
+ 
+        // Body
+        var body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.3, 0.8, 10),
+          new THREE.MeshLambertMaterial({ color: HCOLS[i] })
+        );
+        body.position.y = 0.95;
+        g.add(body);
+ 
+        // Head
+        var head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.28, 12, 12),
+          new THREE.MeshLambertMaterial({ color: HCOLS[i], emissive: HCOLS[i], emissiveIntensity: 0.3 })
+        );
+        head.position.y = 1.65;
+        g.add(head);
+ 
+        // Eyes + pupils
+        [-0.1, 0.1].forEach(function (ex) {
+          var eye = new THREE.Mesh(
+            new THREE.SphereGeometry(0.065, 6, 6),
+            new THREE.MeshBasicMaterial({ color: 0xffffff })
+          );
+          eye.position.set(ex, 1.69, 0.24);
+          g.add(eye);
+ 
+          var pupil = new THREE.Mesh(
+            new THREE.SphereGeometry(0.035, 5, 5),
+            new THREE.MeshBasicMaterial({ color: 0x111111 })
+          );
+          pupil.position.set(ex, 1.69, 0.29);
+          g.add(pupil);
+        });
+ 
+        // Hat
+        var hat = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.25, 0.25, 10),
+          new THREE.MeshLambertMaterial({ color: 0x222222 })
+        );
+        hat.position.y = 1.97;
+        g.add(hat);
+ 
+        g.position.set(hx, 0, hz);
+        g.castShadow = true;
+        scene.add(g);
+ 
+        // Proximity glow ring
+        var ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.65, 0.05, 6, 24),
+          new THREE.MeshBasicMaterial({ color: HCOLS[i], transparent: true, opacity: 0 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(hx, 0.08, hz);
+        scene.add(ring);
+ 
+        hiders.push({
+          g:     g,
+          ring:  ring,
+          found: false,
+          wp:    new THREE.Vector3(hx, 1, hz)
+        });
+      });
+ 
+ 
+      /* ============================================================
+         SECTION 8 – PLAYER + CONTROLS
+      ============================================================ */
+ 
+      var px = 0, pz = 0;   // player position (x, z)
+      var yaw = 0, pitch = 0; // camera angles
+ 
+      camera.position.set(px, 1.7, pz);
+ 
+      /** Returns true if position (x, z) is inside a wall or crate */
+      function isBlocked(x, z) {
+        var r = 0.4; // player radius
+        if (x < -HALF + r || x > HALF - r) { return true; }
+        if (z < -HALF + r || z > HALF - r) { return true; }
+        for (var i = 0; i < colliders.length; i++) {
+          var c = colliders[i];
+          if (x + r > c.x1 && x - r < c.x2 && z + r > c.z1 && z - r < c.z2) {
+            return true;
+          }
+        }
+        return false;
+      }
+ 
+      // — Drag-to-look —
+      var dragging = false, lastX = 0, lastY = 0;
+ 
+      canvas.addEventListener("mousedown", function (e) {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+ 
+      window.addEventListener("mouseup", function () {
+        dragging = false;
+      });
+ 
+      window.addEventListener("mousemove", function (e) {
+        if (!dragging || !gameActive) { return; }
+        yaw   -= (e.clientX - lastX) * 0.004;
+        pitch  = Math.max(-0.9, Math.min(0.9, pitch - (e.clientY - lastY) * 0.004));
+        lastX  = e.clientX;
+        lastY  = e.clientY;
+      });
+ 
+      // — Touch look (mobile) —
+      canvas.addEventListener("touchstart", function (e) {
+        var t = e.touches[0];
+        dragging = true;
+        lastX = t.clientX;
+        lastY = t.clientY;
+      }, { passive: true });
+ 
+      window.addEventListener("touchend", function () {
+        dragging = false;
+      });
+ 
+      window.addEventListener("touchmove", function (e) {
+        if (!dragging || !gameActive) { return; }
+        var t = e.touches[0];
+        yaw   -= (t.clientX - lastX) * 0.005;
+        pitch  = Math.max(-0.9, Math.min(0.9, pitch - (t.clientY - lastY) * 0.005));
+        lastX  = t.clientX;
+        lastY  = t.clientY;
+      }, { passive: true });
+ 
+      // — Keyboard —
+      var keys = {};
+      window.addEventListener("keydown", function (e) {
+        keys[e.code] = true;
+        var arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"];
+        if (arrows.indexOf(e.code) !== -1) { e.preventDefault(); }
+      });
+      window.addEventListener("keyup", function (e) {
+        keys[e.code] = false;
+      });
+ 
+ 
+      /* ============================================================
+         SECTION 9 – TAG / FIND LOGIC
+      ============================================================ */
+ 
+      var ray        = new THREE.Raycaster();
+      var foundCount = 0;
+      var score      = 0;
+ 
+      // Click: tag if the cursor hasn't moved (i.e., not a drag)
+      canvas.addEventListener("click", function (e) {
+        if (!gameActive) { return; }
+        var dx = Math.abs(e.clientX - lastX);
+        var dy = Math.abs(e.clientY - lastY);
+        if (dx < 5 && dy < 5) { tryTag(); }
+      });
+ 
+      function tryTag() {
+        ray.setFromCamera({ x: 0, y: 0 }, camera);
+        for (var i = 0; i < hiders.length; i++) {
+          var h = hiders[i];
+          if (h.found) { continue; }
+          var hits = ray.intersectObject(h.g, true);
+          if (hits.length > 0 && hits[0].distance < 10) {
+            // Found one!
+            h.found       = true;
+            h.g.visible   = false;
+            h.ring.visible = false;
+            foundCount++;
+            score += Math.floor(timeLeft * 12 + 500);
+ 
+            document.getElementById("foundVal").textContent = foundCount + " / 5";
+            document.getElementById("scoreVal").textContent = score;
+ 
+            // Flash screen green
+            var fl = document.getElementById("flash");
+            fl.classList.add("on");
+            setTimeout(function () { fl.classList.remove("on"); }, 150);
+ 
+            // "Pakda Gaya!" sound + popup
+            playCatchSound();
+ 
+            if (foundCount === 5) {
+              setTimeout(endWin, 400);
+            }
+            return;
+          }
+        }
+      }
+ 
+ 
+      /* ============================================================
+         SECTION 10 – GAME STATE  (start, timer, win, lose)
+      ============================================================ */
+ 
+      var gameActive = false;
+      var timeLeft   = 120;
+      var timerID    = null;
+      var cdID       = null;
+ 
+      function resetAll() {
+        clearInterval(timerID);
+        clearInterval(cdID);
+        stopBGMusic();
+        foundCount = 0;
+        score      = 0;
+        timeLeft   = 120;
+        gameActive = false;
+        px = 0; pz = 0; yaw = 0; pitch = 0;
+ 
+        hiders.forEach(function (h) {
+          h.found        = false;
+          h.g.visible    = true;
+          h.ring.visible = true;
+        });
+ 
+        document.getElementById("foundVal").textContent = "0 / 5";
+        document.getElementById("scoreVal").textContent = "0";
+        document.getElementById("timer").textContent    = "120";
+        document.getElementById("timer").classList.remove("red");
+      }
+ 
+      function showCountdown(callback) {
+        var btn    = document.getElementById("playbtn");
+        var cdVal  = 3;
+        btn.textContent = "STARTING IN 3...";
+ 
+        cdID = setInterval(function () {
+          cdVal--;
+          if (cdVal > 0) {
+            btn.textContent = "STARTING IN " + cdVal + "...";
+          } else {
+            clearInterval(cdID);
+            document.getElementById("overlay").classList.add("hidden");
+            callback();
+          }
+        }, 1000);
+      }
+ 
+      function beginPlay() {
+        gameActive = true;
+        startBGMusic();
+ 
+        timerID = setInterval(function () {
+          if (!gameActive) { return; }
+          timeLeft--;
+          var el = document.getElementById("timer");
+          el.textContent = timeLeft;
+          if (timeLeft <= 15) { el.classList.add("red"); }
+          if (timeLeft <= 0)  { clearInterval(timerID); endLose(); }
+        }, 1000);
+      }
+ 
+      function endWin() {
+        gameActive = false;
+        clearInterval(timerID);
+        stopBGMusic();
+        playWinSound();
+        document.getElementById("resultText").textContent =
+          "\u2713 ALL FOUND   TIME: " + timeLeft + "s   SCORE: " + score;
+        document.getElementById("playbtn").textContent = "PLAY AGAIN";
+        document.getElementById("overlay").classList.remove("hidden");
+      }
+ 
+      function endLose() {
+        gameActive = false;
+        clearInterval(timerID);
+        stopBGMusic();
+        playLoseSound();
+        document.getElementById("resultText").textContent =
+          "Found " + foundCount + "/5   Score: " + score;
+        document.getElementById("playbtn").textContent = "TRY AGAIN";
+        document.getElementById("overlay").classList.remove("hidden");
+      }
+ 
+      document.getElementById("playbtn").addEventListener("click", function () {
+        resetAll();
+        document.getElementById("resultText").textContent = "";
+        showCountdown(beginPlay);
+      });
+ 
+ 
+      /* ============================================================
+         SECTION 11 – MINIMAP
+      ============================================================ */
+ 
+      var mmCanvas = document.getElementById("mmcanvas");
+      var mmCtx    = mmCanvas.getContext("2d");
+      var MMS      = 130;
+      var SC       = MMS / (HALF * 2); // world-to-minimap scale
+ 
+      function drawMinimap() {
+        // Background
+        mmCtx.fillStyle = "rgba(8,15,28,0.9)";
+        mmCtx.fillRect(0, 0, MMS, MMS);
+ 
+        // Crates
+        mmCtx.fillStyle = "#1a3040";
+        CDATA.forEach(function (c) {
+          var cx = c[0], cz = c[1], w = c[2], d = c[3];
+          mmCtx.fillRect(
+            (cx + HALF - w / 2) * SC,
+            (cz + HALF - d / 2) * SC,
+            w * SC, d * SC
+          );
+        });
+ 
+        // Hiders (coloured dots)
+        hiders.forEach(function (h, i) {
+          if (h.found) { return; }
+          mmCtx.globalAlpha = 0.8;
+          mmCtx.fillStyle   = "#" + HCOLS[i].toString(16).padStart(6, "0");
+          mmCtx.beginPath();
+          mmCtx.arc(
+            (h.wp.x + HALF) * SC,
+            (h.wp.z + HALF) * SC,
+            3.5, 0, Math.PI * 2
+          );
+          mmCtx.fill();
+          mmCtx.globalAlpha = 1;
+        });
+ 
+        // Player dot
+        var mpx = (px + HALF) * SC;
+        var mpz = (pz + HALF) * SC;
+        mmCtx.fillStyle = "#00ffcc";
+        mmCtx.beginPath();
+        mmCtx.arc(mpx, mpz, 4, 0, Math.PI * 2);
+        mmCtx.fill();
+ 
+        // Direction indicator
+        mmCtx.strokeStyle = "#00ffcc";
+        mmCtx.lineWidth   = 1.5;
+        mmCtx.beginPath();
+        mmCtx.moveTo(mpx, mpz);
+        mmCtx.lineTo(mpx + Math.sin(yaw) * 11, mpz + Math.cos(yaw) * 11);
+        mmCtx.stroke();
+ 
+        // Border
+        mmCtx.strokeStyle = "rgba(255,255,255,0.15)";
+        mmCtx.lineWidth   = 1;
+        mmCtx.strokeRect(0, 0, MMS, MMS);
+      }
+ 
+ 
+      /* ============================================================
+         SECTION 12 – MAIN RENDER LOOP
+      ============================================================ */
+ 
+      var clock = new THREE.Clock();
+      var fwd   = new THREE.Vector3();
+      var rgt   = new THREE.Vector3();
+      var UP    = new THREE.Vector3(0, 1, 0);
+      var tick  = 0;
+ 
+      function loop() {
+        requestAnimationFrame(loop);
+        var dt = Math.min(clock.getDelta(), 0.05);
+        tick += dt;
+ 
+        if (gameActive) {
+ 
+          // Apply camera rotation (yaw = left/right, pitch = up/down)
+          camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
+ 
+          // Movement vectors
+          camera.getWorldDirection(fwd);
+          fwd.y = 0;
+          fwd.normalize();
+          rgt.crossVectors(fwd, UP).normalize();
+ 
+          var sp = 5.5 * dt; // movement speed
+          var nx = px, nz = pz;
+ 
+          if (keys["KeyW"]     || keys["ArrowUp"])    { nx += fwd.x * sp; nz += fwd.z * sp; }
+          if (keys["KeyS"]     || keys["ArrowDown"])  { nx -= fwd.x * sp; nz -= fwd.z * sp; }
+          if (keys["KeyA"]     || keys["ArrowLeft"])  { nx -= rgt.x * sp; nz -= rgt.z * sp; }
+          if (keys["KeyD"]     || keys["ArrowRight"]) { nx += rgt.x * sp; nz += rgt.z * sp; }
+ 
+          // Axis-separated collision (lets you slide along walls)
+          if (!isBlocked(nx, pz)) { px = nx; }
+          if (!isBlocked(px, nz)) { pz = nz; }
+ 
+          // Head-bob
+          camera.position.set(px, 1.7 + Math.sin(tick * 9) * 0.02, pz);
+ 
+          // Hider animations + proximity ring
+          var nearest = Infinity;
+          hiders.forEach(function (h, i) {
+            if (h.found) { return; }
+            h.g.position.y = Math.sin(tick * 2 + i * 1.4) * 0.06;
+            var dist = camera.position.distanceTo(h.wp);
+            if (dist < nearest) { nearest = dist; }
+            h.ring.material.opacity = dist < 5 ? (5 - dist) / 5 * 0.65 : 0;
+            h.ring.rotation.z = tick * 1.8;
+          });
+ 
+          // Show "nearby" hint
+          var msg = document.getElementById("msg");
+          if (nearest < 5) { msg.classList.add("show"); }
+          else              { msg.classList.remove("show"); }
+        }
+ 
+        drawMinimap();
+        renderer.render(scene, camera);
+      }
+ 
+      loop();
+ 
+    </script>
+  </body>
+</html>
